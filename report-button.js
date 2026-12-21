@@ -42,7 +42,8 @@
       wind: { watts: num("wind-w"), factor: flt("wind-sp", 0.3) },
       generator: { kva: num("gen-kva"), hours: num("gen-h"), eff: flt("gen-eff", 0.85) },
       shore_amps: num("shore-a"),
-      consumers: consumers
+      consumers: consumers,
+      meta: titleData()
     };
   }
 
@@ -59,6 +60,30 @@
   }
   function closeOverlay() { var ov = I("reportOverlay"); if (ov) ov.style.display = "none"; }
 
+  function titleData() {
+    try { return JSON.parse(localStorage.getItem("yachtelec_title") || "{}"); }
+    catch (e) { return {}; }
+  }
+  function saveTitle(t) { localStorage.setItem("yachtelec_title", JSON.stringify(t)); }
+
+  function titleForm(then) {
+    var t = titleData();
+    overlay("<h3>Титул отчёта</h3>" +
+      "<div style='text-align:left;margin:12px 0;font-size:13px'>" +
+      "<label>Судно<br><input id='t-vessel' value='" + (t.vessel || "") + "' style='width:100%;padding:7px;border-radius:8px;border:1px solid #2dd4bf55;background:#0e1b2e;color:#e8f4f8'></label>" +
+      "<label style='display:block;margin-top:8px'>Владелец<br><input id='t-owner' value='" + (t.owner || "") + "' style='width:100%;padding:7px;border-radius:8px;border:1px solid #2dd4bf55;background:#0e1b2e;color:#e8f4f8'></label>" +
+      "<label style='display:block;margin-top:8px'>Порт приписки<br><input id='t-port' value='" + (t.port || "") + "' style='width:100%;padding:7px;border-radius:8px;border:1px solid #2dd4bf55;background:#0e1b2e;color:#e8f4f8'></label>" +
+      "</div>" +
+      "<button id='t-ok' style='background:#2dd4bf;border:none;padding:10px 22px;border-radius:10px;font-weight:700;cursor:pointer;color:#04241f'>Продолжить</button>");
+    I("t-ok").onclick = function () {
+      var t2 = { vessel: (I("t-vessel").value || "").trim() || "Судно",
+                 owner: (I("t-owner").value || "").trim(),
+                 port: (I("t-port").value || "").trim() };
+      saveTitle(t2);
+      then();
+    };
+  }
+
   function orders() {
     try { return JSON.parse(localStorage.getItem("yachtelec_orders") || "{}"); }
     catch (e) { return {}; }
@@ -74,7 +99,7 @@
             clearInterval(t);
             overlay("<h3>Отчёт готов</h3><p style='margin:12px 0'><a href='" + API_BASE + d.report_url +
                     "' target='_blank' style='color:#2dd4bf'>Открыть отчёт</a></p>" +
-                    "<button onclick='document.getElementById("reportOverlay").style.display="none"' " +
+                    "<button onclick='document.getElementById(&quot;reportOverlay&quot;).style.display=&quot;none&quot;' " +
                     "style='background:#2dd4bf;border:none;padding:8px 20px;border-radius:10px;font-weight:700;cursor:pointer'>Готово</button>");
           } else if (d.status === "generating") {
             overlay("<h3>Формируем отчёт…</h3><p>Это займёт до минуты.</p>");
@@ -89,7 +114,7 @@
     poll(orderId);
   }
 
-  function onBuy() {
+  function sendOrder() {
     var payload;
     try { payload = buildPayload(); } catch (e) { alert("Не удалось собрать данные расчёта"); return; }
     if (!payload.consumers.length) { alert("Добавьте хотя бы одного потребителя"); return; }
@@ -98,11 +123,16 @@
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     }).then(function (r) { return r.json(); }).then(function (d) {
-      if (!d.payment_url) { throw new Error(d.detail || "Ошибка создания платежа"); }
       var o = orders(); o[d.order_id] = { token: d.report_token, ts: Date.now() }; saveOrders(o);
+      if (d.dev) { start(d.order_id); return; }   // dev-режим: сразу генерация
+      if (!d.payment_url) { throw new Error(d.detail || "Ошибка создания платежа"); }
       window.open(d.payment_url, "_blank");
       start(d.order_id);
     }).catch(function (e) { overlay("<h3>Ошибка</h3><p>" + (e.message || e) + "</p>"); });
+  }
+
+  function onBuy() {
+    titleForm(sendOrder);
   }
 
   var btn = document.createElement("button");
