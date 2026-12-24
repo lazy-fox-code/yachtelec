@@ -71,11 +71,11 @@ http://localhost:8000/index.html?api=http://127.0.0.1:9000
 
 ```bash
 node tests/core.test.js     # 11 проверок чистой логики, без браузера
-node tests/dom-smoke.js     # 27 проверок страницы в headless Edge/Chrome + мок API
+node tests/dom-smoke.js     # 30 проверок страницы в headless Edge/Chrome + мок API
 ```
 
-DOM-прогон сам поднимает `python -m http.server` и мок `/api/config`, поэтому
-сеть и прод-ключи не нужны. Требуется установленный Edge или Chrome и Python.
+DOM-прогон сам поднимает `python -m http.server` и мок API (`/api/config`, создание заказа, статус, PDF по аудитории), поэтому
+сеть, прод-ключи и реальный заказ не нужны. Требуется установленный Edge или Chrome и Python.
 
 ## Деплой
 
