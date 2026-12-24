@@ -188,45 +188,119 @@ function consumerAcPeak(p) {
 }
 
 function start(port) {
+  const state = {
+    orders: {},
+    createPayloads: [],
+    pdfRequests: [],
+    seq: 0,
+  };
+
+  function sendJson(res, cors, status, data) {
+    res.writeHead(status, Object.assign({ "Content-Type": "application/json" }, cors));
+    res.end(JSON.stringify(data));
+  }
+
   const server = http.createServer((req, res) => {
     const cors = {
       "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "content-type",
       "Access-Control-Max-Age": "600",
     };
+    const url = new URL(req.url || "/", "http://127.0.0.1");
+    const pathname = url.pathname;
+
     if (req.method === "OPTIONS") {
       res.writeHead(204, cors);
       res.end();
       return;
     }
-    if (req.method === "POST" && req.url.indexOf("/api/config") === 0) {
-      let body = "";
-      req.on("data", (chunk) => { body += chunk; });
-      req.on("end", () => {
-        let payload;
-        try { payload = JSON.parse(body || "{}"); }
-        catch (e) {
-          res.writeHead(400, Object.assign({ "Content-Type": "application/json" }, cors));
-          res.end(JSON.stringify({ detail: "некорректный JSON" }));
-          return;
-        }
-        try {
-          const calc = buildCalc(payload);
-          res.writeHead(200, Object.assign({ "Content-Type": "application/json" }, cors));
-          res.end(JSON.stringify({ schema_version: calc.schema_version, calc, risks: calc.risks }));
-        } catch (e) {
-          res.writeHead(400, Object.assign({ "Content-Type": "application/json" }, cors));
-          res.end(JSON.stringify({ detail: String(e && e.message || e) }));
-        }
+
+    if (req.method === "GET" && pathname === "/__state") {
+      sendJson(res, cors, 200, {
+        createPayloads: state.createPayloads,
+        pdfRequests: state.pdfRequests,
+        orders: Object.keys(state.orders),
       });
       return;
     }
-    res.writeHead(404, Object.assign({ "Content-Type": "application/json" }, cors));
-    res.end(JSON.stringify({ detail: "not found" }));
+
+    let body = "";
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      let payload = {};
+      if (body) {
+        try { payload = JSON.parse(body); }
+        catch (e) { sendJson(res, cors, 400, { detail: "некорректный JSON" }); return; }
+      }
+
+      const orderMatch = /^\/api\/report\/([^/]+)\/(status|pdf)$/.exec(pathname);
+
+      if (req.method === "GET" && orderMatch && orderMatch[2] === "status") {
+        const id = orderMatch[1];
+        if (!state.orders[id]) { sendJson(res, cors, 404, { detail: "отчёт не найден" }); return; }
+        sendJson(res, cors, 200, {
+          status: "done",
+          report_url: "/report/" + id + "?token=" + encodeURIComponent(state.orders[id]),
+        });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/report/create") {
+        state.seq += 1;
+        const id = "smoke-" + state.seq;
+        state.orders[id] = "smoke-token";
+        state.createPayloads.push(payload);
+        sendJson(res, cors, 200, {
+          order_id: id, report_token: "smoke-token",
+          payment_url: null, price: 149, dev: true,
+        });
+        return;
+      }
+
+      if (req.method === "POST" && orderMatch && orderMatch[2] === "pdf") {
+        const id = orderMatch[1];
+        const token = url.searchParams.get("token") || "";
+        if (!state.orders[id] || token !== state.orders[id]) {
+          sendJson(res, cors, 404, { detail: "отчёт не найден" });
+          return;
+        }
+        const audience = String((payload && payload.audience) || "owner");
+        if (["owner", "captain", "electrician", "expert"].indexOf(audience) === -1) {
+          sendJson(res, cors, 400, { detail: "неизвестная аудитория: " + audience });
+          return;
+        }
+        state.pdfRequests.push({ orderId: id, audience: audience, token: token });
+        res.writeHead(200, Object.assign({
+          "Content-Type": "application/pdf",
+          "Content-Disposition": 'inline; filename="yachtelec-' + id + "-" + audience + '.pdf"',
+        }, cors));
+        res.end(Buffer.from("%PDF-1.4\n% YachtElec smoke " + audience + "\n%%EOF\n", "utf8"));
+        return;
+      }
+
+      if (req.method === "GET" && /^\/report\/[^/]+$/.test(pathname)) {
+        res.writeHead(200, Object.assign({ "Content-Type": "application/pdf" }, cors));
+        res.end(Buffer.from("%PDF-1.4\n% YachtElec smoke report\n%%EOF\n", "utf8"));
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/config") {
+        try {
+          const calc = buildCalc(payload);
+          sendJson(res, cors, 200, { schema_version: calc.schema_version, calc: calc, risks: calc.risks });
+        } catch (e) {
+          sendJson(res, cors, 400, { detail: String(e && e.message || e) });
+        }
+        return;
+      }
+
+      sendJson(res, cors, 404, { detail: "not found" });
+    });
   });
+
   return new Promise((resolve) => {
-    server.listen(port, "127.0.0.1", () => resolve({ server, port: server.address().port }));
+    server.listen(port, "127.0.0.1", () => resolve({ server, port: server.address().port, state }));
   });
 }
 

@@ -379,6 +379,47 @@ async function main() {
     check("после перезагрузки расчёт снова с сервера", restored.source === "backend",
       "source=" + restored.source + ", цепей: " + restored.consumers);
 
+    // ── платный сценарий на моке: форма → заказ → статус → PDF по аудитории ──
+    const reportStart = await evaluate(`(() => {
+      window.open = function (u) { window.__opened = String(u); return null; };
+      const btn = document.getElementById('reportBtn');
+      if (btn) btn.click();
+      const formOpen = !!document.getElementById('t-vessel');
+      if (formOpen) {
+        document.getElementById('t-vessel').value = 'Аркона';
+        document.getElementById('t-audience').value = 'captain';
+        document.getElementById('t-ok').click();
+      }
+      return { formOpen };
+    })()`);
+    await sleep(8000);
+    const ready = await evaluate(`(() => {
+      const box = document.getElementById('reportBox');
+      return { text: box ? box.textContent : '',
+               auds: document.querySelectorAll('#reportBox button[data-aud]').length };
+    })()`);
+    const created = mock.state.createPayloads.slice(-1)[0] || null;
+    check("форма отчёта создаёт заказ с титулом и аудиторией",
+      reportStart.formOpen && !!created && created.consumers.length > 0 &&
+      created.meta && created.meta.audience === "captain" && created.meta.vessel === "Аркона",
+      "потребителей: " + (created ? created.consumers.length : 0) +
+      ", audience=" + (created && created.meta ? created.meta.audience : null));
+    check("статус done → четыре версии PDF", /Отчёт готов/.test(ready.text) && ready.auds === 4,
+      "кнопок: " + ready.auds);
+
+    await evaluate(`(() => {
+      const b = document.querySelector('#reportBox button[data-aud="expert"]');
+      if (b) b.click();
+    })()`);
+    await sleep(2000);
+    const pdf = await evaluate("({ opened: window.__opened || '', " +
+      "text: (document.getElementById('reportBox') || {}).textContent || '' })");
+    const lastPdf = mock.state.pdfRequests.slice(-1)[0] || null;
+    check("PDF по аудитории запрашивается и открывается",
+      pdf.opened.indexOf("blob:") === 0 && !!lastPdf && lastPdf.audience === "expert" &&
+      /Отчёт готов/.test(pdf.text),
+      "audience=" + (lastPdf && lastPdf.audience) + ", url=" + pdf.opened.slice(0, 24));
+
     check("нет JS-исключений", errors.length === 0, errors.slice(0, 4).join(" | "));
 
     const failed = results.filter((r) => !r.ok).length;
