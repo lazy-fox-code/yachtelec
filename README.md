@@ -71,7 +71,7 @@ http://localhost:8000/index.html?api=http://127.0.0.1:9000
 
 ```bash
 node tests/core.test.js     # 11 проверок чистой логики, без браузера
-node tests/dom-smoke.js     # 25 проверок страницы в headless Edge/Chrome + мок API
+node tests/dom-smoke.js     # 27 проверок страницы в headless Edge/Chrome + мок API
 ```
 
 DOM-прогон сам поднимает `python -m http.server` и мок `/api/config`, поэтому

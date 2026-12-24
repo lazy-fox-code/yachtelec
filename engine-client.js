@@ -936,6 +936,8 @@
       ".ye-pv ul{margin:0 0 0 16px}",
       ".ye-pv li{margin:2px 0}",
       "th[data-ye=len]{color:var(--teal)}",
+      ".table-area{overflow-x:auto}",
+      "#main-table{min-width:720px}",
     ].join("");
     document.head.appendChild(st);
   }

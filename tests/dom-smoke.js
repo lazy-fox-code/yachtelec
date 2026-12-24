@@ -55,6 +55,7 @@ async function main() {
     "--disable-gpu",
     "--disable-extensions",
     "--disable-dev-shm-usage",
+    "--window-size=1440,900",
     "about:blank",
   ], { stdio: "ignore" });
 
@@ -159,6 +160,31 @@ async function main() {
     check("карточка рисков", markers.risks, "пунктов: " + markers.riskItems);
     check("колонка L, м в таблице", markers.lenHeader && markers.lenInputs === markers.rows,
       "строк: " + markers.rows + ", полей: " + markers.lenInputs);
+
+    const layout = await evaluate(`(() => {
+      const area = document.querySelector('.table-area');
+      const table = document.getElementById('main-table');
+      return {
+        vw: window.innerWidth, vh: window.innerHeight,
+        areaW: area ? area.clientWidth : 0,
+        areaScroll: area ? area.scrollWidth : 0,
+        tableW: table ? table.scrollWidth : 0,
+        pageW: document.documentElement.scrollWidth,
+      };
+    })()`);
+    check("таблица цепей помещается в центральную панель",
+      layout.tableW > 0 && layout.tableW <= layout.areaW + 4,
+      "таблица=" + layout.tableW + "px, панель=" + layout.areaW + "px, окно=" + layout.vw + "px");
+
+    await send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+    await sleep(400);
+    const narrow = await evaluate(`(() => {
+      const a = document.querySelector('.table-area');
+      return { overflowX: getComputedStyle(a).overflowX, scrollable: a.scrollWidth > a.clientWidth };
+    })()`);
+    await send("Emulation.clearDeviceMetricsOverride");
+    check("на узком окне таблица доступна через прокрутку", narrow.overflowX === "auto",
+      "overflow-x=" + narrow.overflowX + ", scrollable=" + narrow.scrollable);
     check("кнопки «Схема» и «Превью»", markers.schemeBtn && markers.previewBtn);
     check("payload содержит длины", markers.payloadConsumers !== null && markers.firstLen !== null,
       "первая длина: " + markers.firstLen);
