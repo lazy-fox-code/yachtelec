@@ -420,6 +420,34 @@ async function main() {
       /Отчёт готов/.test(pdf.text),
       "audience=" + (lastPdf && lastPdf.audience) + ", url=" + pdf.opened.slice(0, 24));
 
+    // ошибки бэкенда: голый текст 500 и JSON 502 не должны превращаться в "Unexpected token"
+    mock.state.failCreate = true;
+    await evaluate(`(() => {
+      window.open = function (u) { window.__opened = String(u); return null; };
+      document.getElementById('reportBtn').click();
+      const ok = document.getElementById('t-ok');
+      if (ok) ok.click();
+    })()`);
+    await sleep(1500);
+    const failText = await evaluate("(document.getElementById('reportBox') || {}).textContent || ''");
+    check("ошибка 500 без JSON показывается понятно",
+      /HTTP 500/.test(failText) && /Internal Server Error/.test(failText) &&
+      !/Unexpected token/.test(failText),
+      JSON.stringify(failText.slice(0, 120)));
+
+    mock.state.failCreate = "json502";
+    await evaluate(`(() => {
+      document.getElementById('reportBtn').click();
+      const ok = document.getElementById('t-ok');
+      if (ok) ok.click();
+    })()`);
+    await sleep(1500);
+    const fail502 = await evaluate("(document.getElementById('reportBox') || {}).textContent || ''");
+    check("ошибка 502 с detail показывается как есть",
+      /HTTP 502/.test(fail502) && /ЮKassa/.test(fail502) && !/Unexpected token/.test(fail502),
+      JSON.stringify(fail502.slice(0, 120)));
+    mock.state.failCreate = false;
+
     check("нет JS-исключений", errors.length === 0, errors.slice(0, 4).join(" | "));
 
     const failed = results.filter((r) => !r.ok).length;

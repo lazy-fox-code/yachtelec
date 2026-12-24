@@ -69,6 +69,30 @@
       .replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
 
+  function describeHttp(status, text) {
+    var detail = "";
+    try { detail = (JSON.parse(text) || {}).detail || ""; } catch (e) { /* не JSON */ }
+    if (!detail) detail = String(text || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    return "HTTP " + status + (detail ? ": " + detail : "");
+  }
+  function readJson(r) {
+    return r.text().then(function (t) {
+      var data = null;
+      try { data = t ? JSON.parse(t) : {}; } catch (e) { data = null; }
+      if (!r.ok) throw new Error(describeHttp(r.status, t));
+      if (data === null) throw new Error("Сервер вернул не JSON (HTTP " + r.status + ")");
+      return data;
+    });
+  }
+  function showError(e) {
+    var msg = String((e && e.message) || e || "неизвестная ошибка");
+    var hint = /HTTP 5\d\d/.test(msg)
+      ? "<p style='color:#94b8d0;font-size:12px;margin-top:8px'>Ошибка бэкенда. Проверьте журнал контейнера: обычно это ключи ЮKassa (502) или доступ к хранилищу/Lockbox (503).</p>"
+      : "";
+    overlay("<h3>Ошибка</h3><p style='font-size:13px;word-break:break-word'>" + escAttr(msg) + "</p>" + hint +
+      "<button class='ghost' onclick='document.getElementById(\"reportOverlay\").style.display=\"none\"'>Закрыть</button>");
+  }
+
   function titleData() {
     try { return JSON.parse(localStorage.getItem(META_KEY) || "{}"); }
     catch (e) { return {}; }
@@ -221,8 +245,7 @@
       body: JSON.stringify({ audience: audience }),
     }).then(function (r) {
       if (!r.ok) {
-        return r.json().then(function (d) { throw new Error(d.detail || ("HTTP " + r.status)); })
-          .catch(function (e) { throw (e instanceof Error ? e : new Error("HTTP " + r.status)); });
+        return r.text().then(function (t) { throw new Error(describeHttp(r.status, t)); });
       }
       return r.blob();
     }).then(function (blob) {
@@ -231,18 +254,16 @@
       overlay(readyBox(orderId));
       wireReadyBox(orderId);
       setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
-    }).catch(function (e) {
-      overlay("<h3>Не удалось собрать PDF</h3><p style='font-size:12px'>" + (e.message || e) + "</p>" +
-        "<button class='ghost' onclick='document.getElementById(\"reportOverlay\").style.display=\"none\"'>Закрыть</button>");
-    });
+    }).catch(showError);
   }
 
   function poll(orderId) {
+    var reported = false;
     var timer = setInterval(function () {
       var o = orders()[orderId];
       if (!o) { clearInterval(timer); return; }
       fetch(API_BASE + "/api/report/" + orderId + "/status?token=" + encodeURIComponent(o.token))
-        .then(function (r) { return r.json(); })
+        .then(readJson)
         .then(function (d) {
           if (d.status === "done") {
             clearInterval(timer);
@@ -250,9 +271,19 @@
             wireReadyBox(orderId);
           } else if (d.status === "generating") {
             overlay("<h3>Формируем отчёт…</h3><p style='color:#94b8d0;font-size:12px'>Это займёт до минуты.</p>");
+          } else if (d.status === "awaiting_payment") {
+            overlay("<h3>Ждём оплату…</h3><p style='color:#94b8d0;font-size:12px'>Оплатите заказ в открывшемся окне — отчёт соберётся автоматически.</p>");
+          } else if (d.status === "payment_error" || d.status === "payment_failed") {
+            clearInterval(timer);
+            overlay("<h3>Оплата не прошла</h3><p style='font-size:12px'>Заказ не оплачен. Попробуйте создать отчёт ещё раз.</p>" +
+              "<button class='ghost' onclick='document.getElementById(\"reportOverlay\").style.display=\"none\"'>Закрыть</button>");
           }
         })
-        .catch(function () {});
+        .catch(function (e) {
+          if (reported) return;
+          reported = true;
+          showError(e);
+        });
     }, 5000);
   }
 
@@ -269,14 +300,14 @@
     fetch(API_BASE + "/api/report/create", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-    }).then(function (r) { return r.json(); }).then(function (d) {
+    }).then(readJson).then(function (d) {
       if (!d.order_id) throw new Error(d.detail || "Ошибка создания заказа");
       var o = orders(); o[d.order_id] = { token: d.report_token, ts: Date.now() }; saveOrders(o);
       if (d.dev) { start(d.order_id); return; }
       if (!d.payment_url) { throw new Error(d.detail || "Ошибка создания платежа"); }
       window.open(d.payment_url, "_blank");
       start(d.order_id);
-    }).catch(function (e) { overlay("<h3>Ошибка</h3><p>" + (e.message || e) + "</p>"); });
+    }).catch(showError);
   }
 
   function onBuy() { titleForm(sendOrder); }

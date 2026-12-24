@@ -193,6 +193,7 @@ function start(port) {
     createPayloads: [],
     pdfRequests: [],
     seq: 0,
+    failCreate: false,
   };
 
   function sendJson(res, cors, status, data) {
@@ -247,6 +248,15 @@ function start(port) {
       }
 
       if (req.method === "POST" && pathname === "/api/report/create") {
+        if (state.failCreate === "json502") {
+          sendJson(res, cors, 502, { detail: "ЮKassa: invalid_credentials" });
+          return;
+        }
+        if (state.failCreate) {
+          res.writeHead(500, Object.assign({ "Content-Type": "text/plain; charset=utf-8" }, cors));
+          res.end("Internal Server Error");
+          return;
+        }
         state.seq += 1;
         const id = "smoke-" + state.seq;
         state.orders[id] = "smoke-token";
