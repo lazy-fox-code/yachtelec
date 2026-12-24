@@ -453,6 +453,10 @@ tbody td{padding:7px 8px;vertical-align:middle}
         <input class="minput" id="m-hours" type="number" value="4" step="0.5">
       </div>
       <div class="mfield">
+        <label>Длина трассы (м)</label>
+        <input class="minput" id="m-len" type="number" value="4" min="0" step="0.5" placeholder="4">
+      </div>
+      <div class="mfield">
         <label>Тип нагрузки</label>
         <select class="msel" id="m-load">
           <option value="resistive">Резистивная</option>
@@ -1029,10 +1033,10 @@ tbody td{padding:7px 8px;vertical-align:middle}
 })();
 </script>
 <script>
-let SYS = 12;
-let consumers = [];
-let catFilter = 'all';
-let idCnt = 0;
+var SYS = 12;
+var consumers = [];
+var catFilter = 'all';
+var idCnt = 0;
 
 // ── BOAT TOOLTIPS ──────────────────────────────────────────────────
 const boatNodeInfo = {
@@ -1162,10 +1166,11 @@ function confirmAdd() {
   const name = I('m-name').value.trim()||'Потребитель';
   addCon({name, cat:I('m-cat').value, priority:I('m-priority').value,
     power:+I('m-power').value||0, v:+I('m-voltage').value, qty:+I('m-qty').value||1,
-    hours:+I('m-hours').value||0, load:I('m-load').value});
+    hours:+I('m-hours').value||0, load:I('m-load').value,
+    len:I('m-len').value===''?null:+I('m-len').value});
   closeModal();
   ['m-name','m-power'].forEach(id=>I(id).value='');
-  I('m-qty').value='1'; I('m-hours').value='4';
+  I('m-qty').value='1'; I('m-hours').value='4'; I('m-len').value='4';
 }
 function addCon(p) {
   consumers.push({id:++idCnt,...p,active:true});
@@ -1426,6 +1431,8 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&document.getElementById('addModal').classList.contains('open'))confirmAdd();
 });
 </script>
+<script src="engine-core.js"></script>
+<script src="engine-client.js"></script>
 <script src="report-button.js"></script>
 </body>
 </html>
